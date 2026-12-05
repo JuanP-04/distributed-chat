@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Chat Distribuído</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Chat Distribuído</h1>
+    <label>Seu nome: <input id="nome" maxlength="30"></label>
+    <small id="servidor"></small>
+  </header>
+
+  <main>
+    <aside>
+      <h2>Salas <button id="atualizar-salas" title="atualizar lista">atualizar</button></h2>
+      <ul id="lista-salas"></ul>
+      <form id="form-sala">
+        <input id="nome-sala" placeholder="nova sala" maxlength="50" required>
+        <button>Criar</button>
+      </form>
+    </aside>
+
+    <section>
+      <h2 id="titulo-sala">Escolha uma sala</h2>
+      <small id="status"></small>
+      <ul id="mensagens"></ul>
+      <form id="form-msg">
+        <input id="texto" placeholder="mensagem" maxlength="1000" autocomplete="off" disabled>
+        <button id="enviar" disabled>Enviar</button>
+      </form>
+    </section>
+
+    <aside>
+      <h2>Online</h2>
+      <ul id="lista-online"></ul>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
