@@ -13,6 +13,7 @@ from app.routes.messages import messages_bp
 from app.routes.presence import presence_bp
 from app.routes.rooms import rooms_bp
 from app.workers.presence_worker import start_presence_worker
+from app.workers.pubsub_worker import start_pubsub_worker
 
 _ERROR_CODES = {
     400: "bad_request",
@@ -44,6 +45,7 @@ def create_app(config_class=Config) -> Flask:
 
     if app.config["START_PRESENCE_WORKER"]:
         start_presence_worker(app)
+    start_pubsub_worker(app)
 
     @app.errorhandler(ApiError)
     def handle_api_error(err: ApiError):
