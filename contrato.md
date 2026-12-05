@@ -12,8 +12,8 @@ Qualquer mudança aqui deve ser combinada entre os dois e commitada neste arquiv
 | redis-py | 8.2.0 |
 | Redis (imagem) | `redis:8.12-alpine` |
 | Servidor | gunicorn 27 + worker `gevent` (sem `--preload`) |
-| Docker | _(preencher com a versão instalada)_ |
-| Kubernetes / cluster | Minikube _(preencher versão)_ |
+| Docker | 29.10.1 (Docker Desktop, backend WSL 2) |
+| Kubernetes / cluster | Minikube v1.39.0 (driver `docker`), Kubernetes v1.37.0, kubectl v1.36.1 |
  
 O manifesto do Redis no K8s (`k8s/redis-deployment.yaml`) deve usar a **mesma imagem** do `docker-compose.yml`. O `requirements.txt` deve refletir as versões desta tabela.
  
