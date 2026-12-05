@@ -8,3 +8,5 @@ class Config:
     PRESENCE_TIMEOUT: int = int(os.getenv("PRESENCE_TIMEOUT", "30"))
     HEARTBEAT_INTERVAL: int = int(os.getenv("HEARTBEAT_INTERVAL", "10"))
     IDEMPOTENCY_TTL: int = int(os.getenv("IDEMPOTENCY_TTL", "86400"))
+    PRESENCE_CHECK_INTERVAL: float = float(os.getenv("PRESENCE_CHECK_INTERVAL", "2"))
+    START_PRESENCE_WORKER: bool = os.getenv("START_PRESENCE_WORKER", "true").lower() == "true"
