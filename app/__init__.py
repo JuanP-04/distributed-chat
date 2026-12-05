@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 from app.config import Config
 from app.errors import ApiError
 from app.redis_client import init_redis
+from app.routes.events import events_bp
 from app.routes.health import health_bp
 from app.routes.messages import messages_bp
 from app.routes.presence import presence_bp
@@ -42,6 +43,7 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(rooms_bp)
     app.register_blueprint(messages_bp)
     app.register_blueprint(presence_bp)
+    app.register_blueprint(events_bp)
 
     if app.config["START_PRESENCE_WORKER"]:
         start_presence_worker(app)
