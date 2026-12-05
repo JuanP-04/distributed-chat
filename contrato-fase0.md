@@ -7,9 +7,9 @@ Qualquer mudança aqui deve ser combinada entre os dois e commitada neste arquiv
 
 | Item | Versão |
 |---|---|
-| Python | 3.15.2 |
+| Python | 3.12.3 |
 | Flask | 3.1.3 |
-| redis-py | 8.12.1 |
+| redis-py | 8.2.0 |
 | Redis (imagem) | `redis:8.12-alpine` |
 | Servidor | gunicorn 27 + worker `gevent` |
 | Docker | _(preencher com a versão instalada)_ |
@@ -23,10 +23,10 @@ Qualquer mudança aqui deve ser combinada entre os dois e commitada neste arquiv
 |---|---|---|
 | `REDIS_HOST` | `localhost` | No K8s: `redis` (nome do Service) |
 | `REDIS_PORT` | `6379` | |
-| `HISTORY_SIZE` | `A decidir` | Tamanho máximo do histórico por sala |
-| `PRESENCE_TIMEOUT` | `A decidir` | Segundos sem heartbeat até marcar offline |
-| `HEARTBEAT_INTERVAL` | `A decidir` | Segundos entre heartbeats (usado pelo front) |
-| `IDEMPOTENCY_TTL` | `A decidir` | TTL das chaves de idempotência (segundos) |
+| `HISTORY_SIZE` | `200` | Tamanho máximo do histórico por sala |
+| `PRESENCE_TIMEOUT` | `30` | Segundos sem heartbeat até marcar offline |
+| `HEARTBEAT_INTERVAL` | `10` | Segundos entre heartbeats (usado pelo front) |
+| `IDEMPOTENCY_TTL` | `86400` | TTL das chaves de idempotência (segundos) |
 
 ## 3. Formato JSON
 
@@ -43,7 +43,7 @@ Qualquer mudança aqui deve ser combinada entre os dois e commitada neste arquiv
 
 ```json
 {
-  "msg_id": 12,
+  "id": 12,
   "seq": 12,
   "room_id": "a1b2c3",
   "user": "felipe",
@@ -94,7 +94,7 @@ Campos vazios ou ausentes retornam 400.
 |---|---|---|
 | `POST /rooms/{id}/messages` | `{"user": "ana", "text": "oi"}`; cabeçalho opcional `Idempotency-Key` | 201 mensagem nova; 200 repetição idempotente (mesma chave e mesmo corpo, devolve a mensagem original); 422 mesma chave com corpo diferente; 404 sala inexistente |
 | `GET /rooms/{id}/messages?after_seq=N&limit=50` | `after_seq` padrão 0; `limit` padrão 50, máximo 200 | 200 + `{"messages": [...], "last_seq": 12}` |
-| `DELETE /rooms/{id}/messages/{msg_id}?user=ana` | `user` na query string | 200 + tombstone; 403 se não for o autor; 404 se não existir |
+| `DELETE /rooms/{id}/messages/{id}?user=ana` | `user` na query string | 200 + tombstone; 403 se não for o autor; 404 se não existir |
 
 Observações:
 
@@ -155,7 +155,7 @@ Racional do histórico como ZSET:
 
 ### 6.2 Regras de seq
 
-- `msg_id = seq`.
+- `id = seq`.
 - O **delete tem seq próprio**, obtido do mesmo `INCR` de `room:{id}:seq`. Se reaproveitasse o seq da mensagem original, um cliente reconectando com `Last-Event-ID` maior nunca receberia a exclusão.
 - Consequência: a sequência de mensagens terá "buracos" onde houve exclusões. O teste de carga só envia mensagens, então a checagem de lacunas continua válida. Documentar no README.
 - Eventos de **presença não têm seq**: não entram no histórico nem no replay.

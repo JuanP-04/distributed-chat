@@ -1,0 +1,30 @@
+x-chat: &chat
+  build: .
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    HISTORY_SIZE: 200
+    PRESENCE_TIMEOUT: 30
+    HEARTBEAT_INTERVAL: 10
+    IDEMPOTENCY_TTL: 86400
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  redis:
+    image: redis:8.12-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  chat-1:
+    <<: *chat
+    ports: ["5001:5000"]
+  chat-2:
+    <<: *chat
+    ports: ["5002:5000"]

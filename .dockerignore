@@ -1,0 +1,15 @@
+# Git
+.git
+.gitignore
+
+#IDEs
+.vscode
+
+# Ambientes virtuais
+.venv
+
+tests
+k8s
+scripts
+README.md
+contrato-fase0.md

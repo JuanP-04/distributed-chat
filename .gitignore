@@ -1,0 +1,5 @@
+# Ambientes virtuais
+.venv/
+
+#IDEs
+.vscode/
