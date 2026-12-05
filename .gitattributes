@@ -1,0 +1,2 @@
+# script bash com CRLF quebra ($'\r': command not found), entao forca LF mesmo no Windows
+*.sh text eol=lf
