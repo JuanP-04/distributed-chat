@@ -7,7 +7,7 @@ Qualquer mudança aqui deve ser combinada entre os dois e commitada neste arquiv
  
 | Item | Versão |
 |---|---|
-| Python | 3.12.3 |
+| Python | 3.12.16 (imagem `python:3.12.16-slim`) |
 | Flask | 3.1.3 |
 | redis-py | 8.2.0 |
 | Redis (imagem) | `redis:8.12-alpine` |

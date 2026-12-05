@@ -4,12 +4,16 @@
 
 #IDEs
 .vscode
+.luarc.json
 
 # Ambientes virtuais
 .venv
 
+# Python
+__pycache__
+*.pyc
+
 tests
 k8s
 scripts
-README.md
-contrato-fase0.md
+*.md
