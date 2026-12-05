@@ -1,0 +1,51 @@
+# Redis num Pod proprio (nada de sidecar no pod do chat, senao cada replica teria o seu Redis)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  # Recreate: derruba o velho antes de subir o novo, pra nunca ter 2 Redis com estados diferentes
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8.12-alpine # mesma imagem do docker-compose
+          # AOF salva cada escrita em disco, entao se o container reiniciar os dados voltam.
+          # o volume e emptyDir: some junto se o Pod for apagado (Redis e ponto unico de falha)
+          args: ["--appendonly", "yes"]
+          ports:
+            - containerPort: 6379
+          volumeMounts:
+            - name: dados
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: dados
+          emptyDir: {}

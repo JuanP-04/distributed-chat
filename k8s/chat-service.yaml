@@ -1,0 +1,12 @@
+# entrada dos clientes, distribui as conexoes entre os pods do chat
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat
+spec:
+  type: NodePort # acesso de fora com "minikube service chat --url"
+  selector:
+    app: chat
+  ports:
+    - port: 80
+      targetPort: 5000

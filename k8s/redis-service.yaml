@@ -1,0 +1,12 @@
+# o chat acha o Redis pelo nome "redis" (REDIS_HOST no ConfigMap)
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  type: ClusterIP # so de dentro do cluster
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379

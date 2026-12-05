@@ -1,0 +1,13 @@
+# mesmos valores do docker-compose e do contrato (secao 2)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-config
+data:
+  # nome do Service do Redis, o DNS do cluster resolve
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  HISTORY_SIZE: "200"
+  PRESENCE_TIMEOUT: "30"
+  HEARTBEAT_INTERVAL: "10"
+  IDEMPOTENCY_TTL: "86400"
