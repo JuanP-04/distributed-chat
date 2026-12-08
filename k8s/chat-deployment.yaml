@@ -25,6 +25,15 @@ spec:
           envFrom:
             - configMapRef:
                 name: chat-config
+          # na primeira subida do cluster (CPU disputada) o worker demorou mais de 40s pra
+          # responder e a liveness matou o pod. a startup da ate 60s pra subir, e so depois
+          # disso a liveness e a readiness comecam a valer
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 5000
+            periodSeconds: 2
+            failureThreshold: 30
           # readiness olha o Redis: se ele cair, o pod sai do Service mas nao reinicia
           readinessProbe:
             httpGet:
