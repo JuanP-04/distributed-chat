@@ -1,4 +1,4 @@
-# mesmos valores do docker-compose e do contrato (secao 2)
+# mesmos valores do docker-compose
 apiVersion: v1
 kind: ConfigMap
 metadata:

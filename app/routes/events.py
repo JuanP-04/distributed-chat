@@ -11,7 +11,7 @@ from app.services import rooms as rooms_service
 
 events_bp = Blueprint("events", __name__)
 
-# contrato secao 7: ping a cada 15s pra proxy nao matar a conexao parada
+# ping a cada 15s pra proxy nao matar a conexao parada
 PING_A_CADA = 15
 RETRY_MS = 3000
 

@@ -91,7 +91,7 @@ def test_create_room_invalid_json(api):
 
 
 def test_create_room_without_content_type(api):
-    # o Content-Type não é exigido (contrato 3.4)
+    # o Content-Type não é exigido
     resp = api.post("/rooms", data='{"name": "pytest-sem-header"}')
     assert resp.status_code == 201
     track_room(resp.json()["id"])

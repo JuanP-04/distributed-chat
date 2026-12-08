@@ -16,8 +16,6 @@ Clientes (navegador / curl)
         Pod redis
 ```
 
-O contrato técnico entre os dois integrantes (formato JSON, chaves do Redis, eventos, regras de seq) está em [`contrato.md`](contrato.md).
-
 ## Versões
 
 | Item | Versão |
@@ -143,7 +141,7 @@ As threads em segundo plano (worker de presença e subscriber do Pub/Sub) ficam 
 | `POST /rooms/{id}/heartbeat` `{"user"}` | 200 + `{"ok": true}` |
 | `GET /rooms/{id}/presence` | 200 + `{"users": [...]}` em ordem alfabética |
 
-Validação: nome da sala até 50 caracteres, usuário até 30 e texto até 1000. Os campos passam por `strip()`, e vazios ou de outro tipo retornam 400. Os formatos completos estão no [`contrato.md`](contrato.md).
+Validação: nome da sala até 50 caracteres, usuário até 30 e texto até 1000. Os campos passam por `strip()`, e vazios ou de outro tipo retornam 400.
 
 ### Chaves do Redis
 

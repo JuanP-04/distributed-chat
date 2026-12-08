@@ -1,6 +1,6 @@
 // tempo real vem todo pelo EventSource (SSE); o fetch e so pra enviar coisas
 
-const HEARTBEAT_MS = 10000; // HEARTBEAT_INTERVAL do contrato
+const HEARTBEAT_MS = 10000; // mesmo valor do HEARTBEAT_INTERVAL do ConfigMap
 
 const $ = (id) => document.getElementById(id);
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
