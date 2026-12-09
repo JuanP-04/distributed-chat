@@ -283,13 +283,15 @@ Testamos os casos acima no cluster: apagando o Pod do Redis, os pods do chat nã
 
 ## Demonstração pela linha de comando
 
-O `scripts/demo.sh` executa o fluxo completo usando duas réplicas:
+O `scripts/demo.sh` executa o fluxo completo usando duas réplicas, conferindo cada evento na réplica oposta à que recebeu a requisição (9 verificações, ~35 s):
 
 1. cria uma sala;
 2. abre duas conexões SSE, uma em cada réplica;
-3. envia mensagens por uma e confere que chegaram na outra;
-4. exclui uma mensagem e confere o evento `delete` nas duas;
-5. manda heartbeats e espera o evento de offline.
+3. envia uma mensagem pela réplica 1 e confere que chegou na réplica 2;
+4. exclui a mensagem pela réplica 1 e confere o evento `delete` na réplica 2;
+5. manda heartbeats pela réplica 2 e espera o evento de offline na réplica 1.
+
+Os casos de borda (só o autor apaga, evento `online`, `offline` publicado uma vez só) ficam nos testes automatizados.
 
 ```bash
 bash scripts/demo.sh                                # padrão: localhost:5001 e localhost:5002
@@ -364,7 +366,7 @@ Variáveis: `LOAD_MESSAGES` (padrão: 2 × `HISTORY_SIZE`) e `LOAD_WORKERS` (pad
 |---|---|
 | Local (pytest + Redis no Docker) | 87 passaram, 1 pulado (o teste entre réplicas, sem `CHAT_URL_2`), em ~10 s |
 | docker compose, 2 réplicas (gunicorn + gevent) | 82 passaram, 6 pulados (acesso direto ao Redis), em ~31 s; carga: 400 envios com 20 threads em ~1,1 s |
-| `scripts/demo.sh` no docker compose | Todas as verificações OK; `offline` em ~32 s, publicado uma vez só |
+| `scripts/demo.sh` no docker compose | As 9 verificações OK em ~35 s; `offline` em ~31 s |
 | Minikube, `port-forward` para cada pod (`CHAT_URL` + `CHAT_URL_2`, sem carga) | 78 passaram, 6 pulados, em ~13 s, incluindo o teste entre réplicas |
 | Minikube, pela URL do Service (`minikube service chat --url`) | 81 passaram, 7 pulados, em ~18 s; carga: 400 envios com 20 threads em ~1,7 s, distribuídos entre os 2 pods. O HPA subiu de 2 para 4 réplicas (CPU em 127% para um alvo de 70%) |
 | `scripts/demo.sh` no Minikube (um `port-forward` por pod) | Todas as verificações OK; `offline` em ~33 s, publicado uma vez só |
