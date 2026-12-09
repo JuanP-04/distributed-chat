@@ -22,7 +22,6 @@ scripts
 *.md
 *.pdf
 *.pdf:Zone.Identifier
-Dockerfile
 docker-compose.yml
 pytest.ini
 requirements-dev.txt
