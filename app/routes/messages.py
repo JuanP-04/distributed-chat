@@ -30,7 +30,7 @@ def _parse_int_query(name: str, default: int, min_val: int, max_val: int | None 
 def post_message(room_id: str):
     payload = get_json_object()
     user = required_str(payload, "user", MAX_USER_LEN, "usuário")
-    text = required_str(payload, "text", MAX_TEXT_LEN, "texto")
+    text = required_str(payload, "text", MAX_TEXT_LEN, "texto", allow_whitespace=True)
 
     raw_idem = request.headers.get("Idempotency-Key")
     idem_key = raw_idem.strip() if isinstance(raw_idem, str) and raw_idem.strip() else None

@@ -83,6 +83,10 @@ ul {
   flex: 1;
 }
 
+#erro-salas {
+  color: #c0392b;
+}
+
 #status {
   color: #888;
 }

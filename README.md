@@ -85,9 +85,9 @@ Para remover tudo: `kubectl delete -f k8s/`.
 
 | Recurso | Arquivo | Detalhes |
 |---|---|---|
-| Deployment `chat` | `k8s/chat-deployment.yaml` | 2 réplicas; startup e liveness em `/healthz`, readiness em `/readyz`; `requests.cpu: 100m` (base do cálculo do HPA) |
+| Deployment `chat` | `k8s/chat-deployment.yaml` | 2 réplicas; startup e liveness em `/healthz`, readiness em `/readyz` (Redis respondendo e Pub/Sub inscrito); `requests.cpu: 100m` (base do cálculo do HPA) |
 | Service `chat` | `k8s/chat-service.yaml` | `NodePort`, porta 80 → 5000; ponto de entrada dos clientes |
-| HPA `chat` | `k8s/chat-hpa.yaml` | 2 a 5 réplicas, alvo de 70% de CPU |
+| HPA `chat` | `k8s/chat-hpa.yaml` | 2 a 5 réplicas, alvo de 70% de CPU. O Deployment declara `replicas: 2`, então um novo `kubectl apply -f k8s/` volta para 2 mesmo que o HPA tenha subido; evite reaplicar durante uma demonstração de escalonamento |
 | Deployment `redis` | `k8s/redis-deployment.yaml` | 1 réplica num Pod próprio, estratégia `Recreate`, AOF ligado |
 | Service `redis` | `k8s/redis-service.yaml` | `ClusterIP`; a aplicação acessa o Redis pelo nome `redis` |
 | ConfigMap `chat-config` | `k8s/configmap.yaml` | Endereço do Redis, tamanho do histórico, timeouts |
@@ -123,7 +123,7 @@ O código é dividido em três camadas:
 |---|---|---|
 | Rotas | `app/routes/` | Lê e valida a requisição (`app/validation.py`), chama o serviço e monta a resposta |
 | Serviços | `app/services/` | Regras de negócio. Funções puras que recebem o cliente Redis, sem thread nem estado global, e por isso dá para testar direto |
-| Scripts Lua | `app/lua/` | As operações que precisam ser atômicas (envio, exclusão, heartbeat e expiração de presença) |
+| Scripts Lua | `app/lua/` | As operações que precisam ser atômicas (criação de sala, envio, exclusão, heartbeat e expiração de presença) |
 
 As threads em segundo plano (worker de presença e subscriber do Pub/Sub) ficam em `app/workers/`, separadas da lógica.
 
@@ -141,7 +141,22 @@ As threads em segundo plano (worker de presença e subscriber do Pub/Sub) ficam 
 | `POST /rooms/{id}/heartbeat` `{"user"}` | 200 + `{"ok": true}` |
 | `GET /rooms/{id}/presence` | 200 + `{"users": [...]}` em ordem alfabética |
 
-Validação: nome da sala até 50 caracteres, usuário até 30 e texto até 1000. Os campos passam por `strip()`, e vazios ou de outro tipo retornam 400.
+Validação: nome da sala até 50 caracteres, usuário até 30 e texto até 1000. Os campos passam por `strip()`, e vazios, de outro tipo ou com caracteres de controle retornam 400 (no texto, só quebra de linha e tab são aceitos). O corpo da requisição é limitado a `MAX_CONTENT_LENGTH` (64 KB por padrão); acima disso a resposta é 413.
+
+`GET /config` devolve `{"heartbeat_interval": 10, "presence_timeout": 30}`; a interface usa o primeiro valor para saber de quanto em quanto tempo mandar o heartbeat.
+
+**Variáveis de ambiente** (no ConfigMap e no `docker-compose.yml`; os padrões estão em `app/config.py`):
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Onde está o Redis (no cluster, o nome do Service `redis`) |
+| `HISTORY_SIZE` | 200 | Mensagens guardadas por sala |
+| `PRESENCE_TIMEOUT` | 30 | Segundos sem heartbeat até o usuário ficar offline |
+| `HEARTBEAT_INTERVAL` | 10 | Intervalo do heartbeat que a interface usa (via `/config`) |
+| `PRESENCE_CHECK_INTERVAL` | 2 | Segundos entre as verificações de expiração |
+| `IDEMPOTENCY_TTL` | 86400 | Vida da chave de idempotência, em segundos |
+| `MAX_CONTENT_LENGTH` | 65536 | Tamanho máximo do corpo, em bytes |
+| `START_PRESENCE_WORKER` | `true` | `false` desliga o worker de presença (usado nos testes locais) |
 
 ### Chaves do Redis
 
@@ -173,10 +188,11 @@ Por isso cada operação é **um script Lua** (`app/lua/send_message.lua` e comp
 
 Escolhemos Lua em vez de `MULTI/EXEC` porque o envio e a exclusão precisam **decidir com base no que leram** (a chave de idempotência já existe? o usuário é o autor?). Num `MULTI` os comandos só rodam no `EXEC` e não dá para usar o resultado de um no outro. Seria preciso `WATCH` e tentar de novo em caso de conflito. No Lua a leitura, a decisão e a escrita são um passo só, e ainda numa única ida ao servidor.
 
-Os quatro scripts:
+Os cinco scripts:
 
 | Script | Passos |
 |---|---|
+| `create_room.lua` | id livre? (senão devolve 0 e o serviço sorteia outro) → `HSET` da sala → `ZADD rooms` |
 | `send_message.lua` | sala existe? → idempotência → `INCR seq` → `ZADD history` → `ZREMRANGEBYRANK` → `SET idem EX` → `PUBLISH message` |
 | `delete_message.lua` | sala existe? → acha a mensagem → é o autor? → já apagada? (devolve sem publicar) → `INCR seq` → troca pelo tombstone (mesmo score) → `PUBLISH delete` |
 | `heartbeat.lua` | sala existe? → `TIME` → `ZADD presence` → se o usuário é novo, `PUBLISH online` |
@@ -198,7 +214,7 @@ O cliente pode mandar o cabeçalho `Idempotency-Key` no `POST /messages`. Se a r
 | Sem chave | Sempre cria |
 
 - O "corpo" é comparado por um hash SHA-256 de `user` e `text` calculado **depois** do `strip()`, então `" ana "` e `"ana"` são a mesma requisição.
-- O roadmap sugeria `SET NX`, mas como a checagem e a criação da chave estão dentro do `send_message.lua`, elas já são um passo só: duas requisições simultâneas com a mesma chave são serializadas pelo Redis, a primeira cria e a segunda encontra a chave. O `SET NX` separado só seria necessário se a checagem ficasse fora do script.
+- O enunciado sugere `SET NX` para requisições concorrentes com a mesma chave, mas como a checagem e a criação da chave estão dentro do `send_message.lua`, elas já são um passo só: duas requisições simultâneas com a mesma chave são serializadas pelo Redis, a primeira cria e a segunda encontra a chave. O `SET NX` separado só seria necessário se a checagem ficasse fora do script.
 - A chave é por sala (a mesma chave em salas diferentes não conflita) e guarda a própria mensagem. A repetição devolve a mensagem **como foi criada**, mesmo que depois ela tenha sido apagada ou já tenha saído do histórico.
 - A repetição responde 200, e não 201. Assim o teste de carga pode contar os 201 e comparar com as mensagens armazenadas.
 
@@ -251,7 +267,7 @@ O ponto de retomada vem, nesta ordem de prioridade:
 Com um ponto de retomada N, o servidor reenvia tudo que veio depois de N e depois segue ao vivo:
 
 - **A assinatura é feita antes do replay.** Se fosse depois, um evento publicado enquanto o histórico é lido não chegaria por nenhum dos dois caminhos. Como pode chegar em dobro (no replay e ao vivo), os eventos ao vivo com seq menor ou igual ao último enviado são descartados.
-- **O replay lê o histórico inteiro.** A exclusão ganha um seq próprio (maior que o da mensagem), então uma mensagem antiga pode ter um delete novo que o cliente ainda não viu. Por consequência, a sequência das mensagens tem "buracos" onde houve exclusões.
+- **O replay lê o histórico inteiro.** A exclusão ganha um seq próprio (maior que o da mensagem), então uma mensagem antiga pode ter um delete novo que o cliente ainda não viu.
 - O cliente também descarta eventos cujo `id` já recebeu.
 
 A interface abre o stream com `after_seq=0`, e o replay já entrega o histórico com as exclusões. A lista de online é buscada de novo a cada reconexão, porque presença não tem replay.
@@ -269,17 +285,37 @@ Decisão: o Redis é **ponto único de falha** (sem réplica nem Sentinel). O co
 | Parte | O que acontece |
 |---|---|
 | `/healthz` (liveness) | Continua 200: os pods do chat **não** são reiniciados |
-| `/readyz` (readiness) | Responde 503: os pods saem do Service até o Redis voltar |
+| `/readyz` (readiness) | Responde 503: os pods saem do Service até o Redis voltar **e** o subscriber de Pub/Sub da réplica estar inscrito de novo |
 | Rotas da API | Respondem 503 com `{"error": "unavailable", ...}` |
-| Conexões SSE abertas | Ficam abertas sem receber nada. Quando o Redis volta, o subscriber de cada réplica percebe a reconexão e fecha todas as conexões; o navegador reconecta com `Last-Event-ID` e recebe pelo replay o que perdeu |
+| Conexões SSE abertas | Ficam abertas sem receber nada (a interface continua mostrando "conectado"). Quando o Redis volta, o subscriber de cada réplica fecha todas as conexões a cada nova inscrição no canal, depois da primeira; o navegador reconecta com `Last-Event-ID` e recebe pelo replay o que perdeu. Isso também cobre quem reconectou antes de o subscriber reassinar (o `/events` aceita a conexão assim que o Redis responde, mas o worker pode estar esperando o backoff de até 10 s) |
+| Novas conexões SSE | O `/events` responde 503 e o `EventSource` do navegador **não** tenta de novo (resposta diferente de 200 encerra o objeto). Por isso o `app.js` reabre o stream sozinho, depois de 3 s, passando o último seq recebido em `after_seq` |
 | Worker de presença | Registra um aviso e tenta de novo a cada ciclo |
+| Memória do Redis | No cluster ele roda com `--maxmemory 160mb --maxmemory-policy noeviction` (o limite do container é 256Mi): se encher, recusa escritas e a API responde 503, em vez de o container morrer por OOM |
 
 **Persistência dos dados:**
 
-- **Kubernetes:** o Redis grava com AOF num volume `emptyDir`. Se só o container do Redis reiniciar, os dados voltam. Se o Pod for apagado ou recriado, o volume vai junto e salas e histórico se perdem. Para não perder, seria preciso um PersistentVolume.
+- **Kubernetes:** o Redis grava com AOF (sincronizado a cada segundo, o padrão do Redis) num volume `emptyDir`. Se só o container do Redis reiniciar, os dados voltam, menos até ~1 s de escritas. Se o Pod for apagado ou recriado, o volume vai junto e salas e histórico se perdem. Para não perder, seria preciso um PersistentVolume.
 - **docker compose:** um `docker compose stop`/`start` mantém os dados (o Redis salva um snapshot ao desligar e volta no mesmo container). Um `docker compose down` apaga.
 
+**Perda de dados e abas abertas.** Se o Redis for recriado sem os dados (Pod apagado, `docker compose down`), as salas deixam de existir e o seq recomeça de 1. As abas que estavam abertas ficam tentando reconectar (o `/events` responde 404) e ainda guardam os ids antigos, então descartariam as mensagens novas. Depois de uma perda de dados, **é preciso recarregar a página** em todas as abas.
+
 Testamos os casos acima no cluster: apagando o Pod do Redis, os pods do chat não reiniciaram e o sistema voltou a funcionar (sem os dados antigos); matando só o processo do Redis, o container reiniciou no mesmo Pod e o histórico voltou pelo AOF.
+
+## Interface web
+
+A própria aplicação serve a interface (`static/`, HTML e JavaScript puro, sem build): basta abrir `http://localhost:5001` (ou a URL do Service no cluster). O cabeçalho mostra o `host:porta` que serviu a página, o que ajuda a ver qual réplica é qual.
+
+1. Digite o seu nome (até 30 caracteres) e crie uma sala ou clique numa da lista (o botão "atualizar" recarrega a lista).
+2. Escreva e envie. A mensagem aparece pelo SSE, e não pela resposta do POST, então o remetente a vê chegar do mesmo jeito que os outros. O envio usa um `Idempotency-Key` e, se a rede falhar, repete até 3 vezes com a mesma chave.
+3. Mensagens suas têm o botão "apagar" (vira "mensagem apagada" para todos). A coluna da direita mostra quem está online.
+
+Comportamentos que vale conhecer:
+
+- **O nome vale a partir da entrada na sala.** Editar o campo com a sala aberta não muda o usuário do heartbeat, do "(você)" nem dos botões "apagar"; só vale na próxima vez que entrar numa sala.
+- **O intervalo do heartbeat vem do servidor** (`GET /config`, variável `HEARTBEAT_INTERVAL`).
+- **Reconexão.** Em queda de rede o `EventSource` reconecta sozinho com `Last-Event-ID`. Se o servidor responder erro (por exemplo 503, com o Redis fora), o navegador desiste do objeto, e o `app.js` abre outro depois de 3 s, passando o último seq recebido em `after_seq`.
+- Se `GET /rooms` falhar, a lista mostra "serviço indisponível" em vez de ficar vazia.
+- Depois de o Redis perder os dados, recarregue a página (veja "Comportamento se o Redis cair").
 
 ## Demonstração pela linha de comando
 
@@ -310,7 +346,7 @@ Os testes usam pytest e falam com a aplicação **por HTTP de verdade** (`reques
 ```bash
 python -m venv .venv
 .venv/Scripts/activate          # Linux: source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt     # requirements.txt é só a aplicação (a imagem Docker usa esse)
 
 # modo local: só precisa do Redis
 docker compose up -d redis
@@ -324,7 +360,12 @@ pytest -m load                  # só o teste de carga
 pytest -m "not load"            # tudo menos o teste de carga
 ```
 
-No modo local, as salas criadas pelos testes são apagadas do Redis no final. No modo remoto elas ficam no servidor, com nomes `pytest-*`.
+No modo local, as salas criadas pelos testes são apagadas do Redis no final. No modo remoto elas ficam no servidor, com nomes `pytest-*`, e a interface vai listá-las. Antes de apresentar, limpe o Redis (isso apaga **todos** os dados, e as abas abertas precisam ser recarregadas):
+
+```bash
+kubectl exec deploy/redis -- redis-cli FLUSHDB          # cluster
+docker compose exec redis redis-cli FLUSHDB             # compose
+```
 
 **No Kubernetes.** O teste de carga deve usar a URL do Service, para as conexões serem distribuídas entre os pods. O teste entre réplicas usa um `port-forward` para cada pod:
 
@@ -356,16 +397,16 @@ O `tests/test_load.py` dispara envios em paralelo (20 threads, cada uma com a su
 - **número de 201 = mensagens armazenadas** (+ as descartadas pelo limite do histórico, quando `N > HISTORY_SIZE`);
 - cada mensagem guardada é idêntica à que o 201 dela devolveu.
 
-São quatro cenários: dentro do limite do histórico; acima do limite (o dobro, por padrão); quatro salas ao mesmo tempo (cada uma com a sua sequência); e exclusões concorrendo com envios (mensagens e deletes juntos ocupam `1..N` sem buraco nem repetição).
+São cinco cenários: dentro do limite do histórico; acima do limite (o dobro, por padrão); quatro salas ao mesmo tempo (cada uma com a sua sequência); e exclusões concorrendo com envios (mensagens e deletes juntos ocupam `1..N` sem buraco nem repetição); e, com vários clientes SSE abertos (repartidos entre as réplicas, se houver `CHAT_URL_2`), cada um recebe todos os eventos de uma rajada de envios, uma vez só e em ordem.
 
-Variáveis: `LOAD_MESSAGES` (padrão: 2 × `HISTORY_SIZE`) e `LOAD_WORKERS` (padrão 20).
+Variáveis: `LOAD_MESSAGES` (padrão: 2 × `HISTORY_SIZE`), `LOAD_WORKERS` (padrão 20) e `LOAD_SSE_CLIENTS` (padrão 6).
 
 ### Resultados
 
 | Ambiente | Resultado |
 |---|---|
-| Local (pytest + Redis no Docker) | 87 passaram, 1 pulado (o teste entre réplicas, sem `CHAT_URL_2`), em ~10 s |
-| docker compose, 2 réplicas (gunicorn + gevent) | 82 passaram, 6 pulados (acesso direto ao Redis), em ~31 s; carga: 400 envios com 20 threads em ~1,1 s |
+| Local (pytest + Redis no Docker) | 88 passaram, 1 pulado (o teste entre réplicas, sem `CHAT_URL_2`), em ~5 s |
+| docker compose, 2 réplicas (gunicorn + gevent) | 83 passaram, 6 pulados (acesso direto ao Redis), em ~7 s; carga: 400 envios com 20 threads em ~1,1 s |
 | `scripts/demo.sh` no docker compose | As 9 verificações OK em ~35 s; `offline` em ~31 s |
 | Minikube, `port-forward` para cada pod (`CHAT_URL` + `CHAT_URL_2`, sem carga) | 78 passaram, 6 pulados, em ~13 s, incluindo o teste entre réplicas |
 | Minikube, pela URL do Service (`minikube service chat --url`) | 81 passaram, 7 pulados, em ~18 s; carga: 400 envios com 20 threads em ~1,7 s, distribuídos entre os 2 pods. O HPA subiu de 2 para 4 réplicas (CPU em 127% para um alvo de 70%) |

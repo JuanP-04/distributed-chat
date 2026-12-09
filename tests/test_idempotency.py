@@ -16,12 +16,16 @@ def run_concurrently(base_url: str, workers: int, task) -> list:
     """Roda ``task(api, i)`` em ``workers`` threads liberadas juntas por uma barreira."""
     barrier = threading.Barrier(workers)
     results: list = [None] * workers
+    errors: list[BaseException] = []
 
     def run(i: int):
         client = Api(base_url)  # requests.Session não é thread-safe, uma por thread
         try:
             barrier.wait()
             results[i] = task(client, i)
+        except BaseException as exc:
+            errors.append(exc)
+            barrier.abort()  # não deixa as outras threads presas esperando na barreira
         finally:
             client.close()
 
@@ -30,6 +34,8 @@ def run_concurrently(base_url: str, workers: int, task) -> list:
         t.start()
     for t in threads:
         t.join()
+    if errors:
+        raise errors[0]  # a primeira é a causa; as demais são BrokenBarrierError
     return results
 
 
@@ -121,7 +127,7 @@ def test_key_on_missing_room_returns_404(api):
 
 
 def test_replay_after_delete_returns_original_message(api, room):
-    """Contrato 6.3: a repetição devolve a mensagem como foi criada, não o estado atual."""
+    """A repetição devolve a mensagem como foi criada, não o estado atual."""
     key = new_key()
     first = send(api, room["id"], user="ana", key=key).json()
     api.delete(f"/rooms/{room['id']}/messages/{first['id']}", params={"user": "ana"})

@@ -9,4 +9,5 @@ class Config:
     HEARTBEAT_INTERVAL: int = int(os.getenv("HEARTBEAT_INTERVAL", "10"))
     IDEMPOTENCY_TTL: int = int(os.getenv("IDEMPOTENCY_TTL", "86400"))
     PRESENCE_CHECK_INTERVAL: float = float(os.getenv("PRESENCE_CHECK_INTERVAL", "2"))
+    MAX_CONTENT_LENGTH: int = int(os.getenv("MAX_CONTENT_LENGTH", "65536"))
     START_PRESENCE_WORKER: bool = os.getenv("START_PRESENCE_WORKER", "true").lower() == "true"

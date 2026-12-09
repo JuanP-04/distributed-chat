@@ -97,7 +97,7 @@ def stream(room_id: str):
             # cai aqui tambem quando o cliente fecha a aba
             pubsub.cancelar(assinatura)
 
-    return Response(
+    resposta = Response(
         gerar(),
         mimetype="text/event-stream",
         headers={
@@ -105,3 +105,7 @@ def stream(room_id: str):
             "X-Accel-Buffering": "no",
         },
     )
+    # o finally do gerador so roda se ele chegou a comecar; se o cliente sair antes
+    # disso, e aqui que a assinatura e removida (cancelar pode rodar mais de uma vez)
+    resposta.call_on_close(lambda: pubsub.cancelar(assinatura))
+    return resposta

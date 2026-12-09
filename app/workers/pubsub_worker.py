@@ -16,13 +16,15 @@ ESPERA_MAXIMA = 10
 
 def _run_loop(host: str, port: int) -> None:
     espera = 1
+    # vale para o worker inteiro (nao so para cada ciclo do loop externo): toda confirmacao
+    # depois da primeira significa que houve uma janela sem assinatura
+    ja_inscrito = False
     while True:
         ps = None
         try:
             ps = create_pubsub_redis(host, port).pubsub()
             # um PSUBSCRIBE so pra replica inteira, em vez de um por conexao SSE
             ps.psubscribe(keys.ROOM_EVENTS_PATTERN)
-            inscricoes = 0
 
             while True:
                 msg = ps.get_message(timeout=1.0)
@@ -31,14 +33,18 @@ def _run_loop(host: str, port: int) -> None:
                 if msg["type"] == "pmessage":
                     pubsub.distribuir(msg["channel"], msg["data"])
                 elif msg["type"] == "psubscribe":
-                    inscricoes += 1
                     espera = 1
                     logger.info("Pub/Sub inscrito em %s", keys.ROOM_EVENTS_PATTERN)
-                    # o redis-py reconecta e se inscreve de novo sozinho, sem dar erro.
-                    # se chegou uma segunda confirmacao, teve queda e pode ter perdido evento
-                    if inscricoes > 1:
-                        logger.warning("Pub/Sub reconectou, fechando as conexoes SSE")
+                    pubsub.marcar_inscrito(True)
+                    # vale para os dois caminhos: o redis-py reconectando e assinando de
+                    # novo sozinho, e um ciclo novo do loop externo. Os clientes que
+                    # reconectaram durante a janela sem assinatura (o /events aceita
+                    # enquanto o worker ainda espera o backoff) podem ter perdido eventos:
+                    # fecha todos e eles refazem o replay com Last-Event-ID
+                    if ja_inscrito:
+                        logger.warning("Pub/Sub reassinou, fechando as conexoes SSE")
                         pubsub.fechar_todas()
+                    ja_inscrito = True
 
         except RedisError as exc:
             logger.warning("Pub/Sub perdeu o Redis (%s), tentando de novo em %ss", exc, espera)
@@ -52,6 +58,7 @@ def _run_loop(host: str, port: int) -> None:
                     pass
 
         # o que foi publicado durante a queda nao chega mais por aqui
+        pubsub.marcar_inscrito(False)
         pubsub.fechar_todas()
         time.sleep(espera)
         espera = min(espera * 2, ESPERA_MAXIMA)

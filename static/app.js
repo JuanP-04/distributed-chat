@@ -1,11 +1,13 @@
 // tempo real vem todo pelo EventSource (SSE); o fetch e so pra enviar coisas
 
-const HEARTBEAT_MS = 10000; // mesmo valor do HEARTBEAT_INTERVAL do ConfigMap
+// intervalo do heartbeat: o servidor informa em GET /config (HEARTBEAT_INTERVAL); 10 s e o plano B
+let heartbeatMs = 10000;
 
 const $ = (id) => document.getElementById(id);
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 let salaAtual = null;
+let usuario = ""; // nome fixado ao entrar na sala; editar o campo depois so vale na proxima entrada
 let fonte = null; // EventSource da sala aberta
 let timerHeartbeat = null;
 let idsVistos = new Set();
@@ -16,8 +18,17 @@ let online = new Set();
 $("servidor").textContent = "servidor: " + location.host;
 $("nome").value = localStorage.getItem("nome") || "";
 
-function nomeUsuario() {
+function nomeDigitado() {
   return $("nome").value.trim();
+}
+
+async function carregarConfig() {
+  try {
+    const { heartbeat_interval } = await api("GET", "/config");
+    if (heartbeat_interval > 0) heartbeatMs = heartbeat_interval * 1000;
+  } catch (err) {
+    // mantem o padrao
+  }
 }
 
 async function api(metodo, caminho, corpo, headers = {}) {
@@ -41,7 +52,15 @@ function novaChave() {
 // ---------- salas
 
 async function carregarSalas() {
-  const { rooms } = await api("GET", "/rooms");
+  let rooms;
+  try {
+    ({ rooms } = await api("GET", "/rooms"));
+  } catch (err) {
+    // Redis fora do ar (503) ou servidor inalcancavel: avisa em vez de deixar a lista vazia
+    $("erro-salas").textContent = "serviço indisponível, tente atualizar em instantes";
+    return;
+  }
+  $("erro-salas").textContent = "";
   const ul = $("lista-salas");
   ul.replaceChildren();
   for (const sala of rooms) {
@@ -70,11 +89,12 @@ $("form-sala").onsubmit = async (e) => {
 // ---------- entrar na sala
 
 function entrar(sala) {
-  if (!nomeUsuario()) {
+  if (!nomeDigitado()) {
     alert("Digite seu nome antes de entrar");
     return;
   }
-  localStorage.setItem("nome", nomeUsuario());
+  usuario = nomeDigitado();
+  localStorage.setItem("nome", usuario);
 
   if (fonte) fonte.close();
   clearInterval(timerHeartbeat);
@@ -95,7 +115,7 @@ function entrar(sala) {
   abrirStream(0);
 
   heartbeat();
-  timerHeartbeat = setInterval(heartbeat, HEARTBEAT_MS);
+  timerHeartbeat = setInterval(heartbeat, heartbeatMs);
 }
 
 function abrirStream(afterSeq) {
@@ -151,7 +171,7 @@ function mostrarMensagem(msg) {
   texto.textContent = msg.text;
   li.append(autor, texto);
 
-  if (msg.user === nomeUsuario()) {
+  if (msg.user === usuario) {
     const btn = document.createElement("button");
     btn.className = "apagar";
     btn.textContent = "apagar";
@@ -188,7 +208,7 @@ $("form-msg").onsubmit = async (e) => {
       await api(
         "POST",
         `/rooms/${salaAtual.id}/messages`,
-        { user: nomeUsuario(), text: texto },
+        { user: usuario, text: texto },
         { "Idempotency-Key": chave }
       );
       return; // a mensagem aparece quando chegar pelo SSE
@@ -206,7 +226,7 @@ $("form-msg").onsubmit = async (e) => {
 
 async function apagar(id) {
   try {
-    await api("DELETE", `/rooms/${salaAtual.id}/messages/${id}?user=${encodeURIComponent(nomeUsuario())}`);
+    await api("DELETE", `/rooms/${salaAtual.id}/messages/${id}?user=${encodeURIComponent(usuario)}`);
   } catch (err) {
     alert(err.message);
   }
@@ -216,7 +236,7 @@ async function apagar(id) {
 
 async function heartbeat() {
   try {
-    await api("POST", `/rooms/${salaAtual.id}/heartbeat`, { user: nomeUsuario() });
+    await api("POST", `/rooms/${salaAtual.id}/heartbeat`, { user: usuario });
   } catch (err) {
     // se falhar o proximo tenta de novo, nao precisa avisar
   }
@@ -244,9 +264,10 @@ function desenharOnline() {
   ul.replaceChildren();
   for (const user of [...online].sort()) {
     const li = document.createElement("li");
-    li.textContent = user === nomeUsuario() ? user + " (você)" : user;
+    li.textContent = user === usuario ? user + " (você)" : user;
     ul.append(li);
   }
 }
 
+carregarConfig();
 carregarSalas();

@@ -14,6 +14,9 @@ spec:
       labels:
         app: chat
     spec:
+      # o k8s injeta no pod variaveis de cada Service (o Service "redis" gera REDIS_PORT=tcp://...,
+      # o mesmo nome que o config.py le). o chat acha o Redis pelo DNS, nao precisa delas
+      enableServiceLinks: false
       containers:
         - name: chat
           # imagem feita dentro do minikube (minikube image build), por isso Never:

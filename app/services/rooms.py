@@ -5,25 +5,25 @@ from typing import cast
 import redis
 
 from app import keys
+from app.lua_loader import get_script
 
 
 def create_room(r: redis.Redis, name: str) -> dict:
     created_at = int(time.time())
 
+    script = get_script(r, "create_room.lua")
     for _ in range(5):
         room_id = uuid.uuid4().hex[:6]
-        if not r.exists(keys.room_meta(room_id)):
+        # o script confere se o id está livre e grava a sala num passo só
+        created = script(
+            keys=[keys.ROOMS_KEY, keys.room_meta(room_id)],
+            args=[room_id, name, created_at],
+            client=r,
+        )
+        if created == 1:
             break
     else:
         raise RuntimeError("Falha ao gerar identificador único para a sala")
-
-    pipe = r.pipeline()
-    pipe.hset(
-        keys.room_meta(room_id),
-        mapping={"name": name, "created_at": created_at},
-    )
-    pipe.zadd(keys.ROOMS_KEY, {room_id: created_at})
-    pipe.execute()
 
     return {
         "id": room_id,

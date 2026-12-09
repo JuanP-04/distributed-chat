@@ -16,6 +16,22 @@ class Assinatura:
         self.fechada = False
 
 
+# True enquanto o PSUBSCRIBE dessa replica está ativo. O /readyz olha isso: um pod que
+# ainda não assinou o canal não pode receber conexões SSE (perderiam eventos)
+_inscrito = threading.Event()
+
+
+def marcar_inscrito(valor: bool) -> None:
+    if valor:
+        _inscrito.set()
+    else:
+        _inscrito.clear()
+
+
+def esta_inscrito() -> bool:
+    return _inscrito.is_set()
+
+
 # room_id -> conexoes SSE abertas nessa replica
 _assinaturas: dict[str, set[Assinatura]] = {}
 _lock = threading.Lock()

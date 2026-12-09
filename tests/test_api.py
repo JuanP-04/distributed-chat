@@ -7,6 +7,7 @@ import requests
 
 from app import keys
 from app.services import presence as presence_service
+from app.services import pubsub
 from conftest import fetch_all_messages, open_sse, read_sse, send, track_room
 
 
@@ -451,6 +452,24 @@ def test_sse_room_not_found(base_url):
                          ids=["negativo", "texto", "last-event-id-texto"])
 def test_sse_invalid_resume_point(base_url, room, params):
     assert_error(open_sse(base_url, room["id"], **params), 400, "bad_request")
+
+
+@pytest.mark.redis  # chama fechar_todas() no mesmo processo do servidor, só vale no modo local
+def test_fechar_todas_ends_streams_and_client_resumes(api, base_url, room):
+    """Pub/Sub reassinou (ou o Redis caiu): o stream é encerrado e o cliente retoma pelo replay."""
+    send(api, room["id"], text="antes")
+    with open_sse(base_url, room["id"], after_seq=0) as stream:
+        assert read_sse(stream, 1)[0]["id"] == 1
+
+        pubsub.fechar_todas()
+        assert read_sse(stream, 1) == []  # o servidor fechou a conexão
+
+    # publicada com o cliente desconectado: só chega pelo replay
+    send(api, room["id"], text="durante a queda")
+    with open_sse(base_url, room["id"], last_event_id=1) as stream:
+        events = read_sse(stream, 1)
+    assert [e["id"] for e in events] == [2]
+    assert events[0]["data"]["text"] == "durante a queda"
 
 
 # ---------------------------------------------------------------- entre réplicas (CHAT_URL_2)

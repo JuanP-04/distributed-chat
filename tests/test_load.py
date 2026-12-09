@@ -7,6 +7,7 @@ Configurável por variável de ambiente:
 
 - ``LOAD_MESSAGES``: mensagens por cenário (padrão: 2 x HISTORY_SIZE, para passar do limite)
 - ``LOAD_WORKERS``: threads enviando ao mesmo tempo (padrão 20)
+- ``LOAD_SSE_CLIENTS``: conexões SSE abertas no teste de entrega dos eventos (padrão 6)
 
 Contra o cluster, usar a URL do Service (``minikube service chat --url``) para as
 conexões serem distribuídas entre os pods.
@@ -18,11 +19,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import Api, fetch_all_messages, send
+from conftest import CHAT_URL_2, Api, fetch_all_messages, open_sse, read_sse, send
 
 pytestmark = pytest.mark.load
 
 LOAD_WORKERS = int(os.getenv("LOAD_WORKERS", "20"))
+SSE_CLIENTS = int(os.getenv("LOAD_SSE_CLIENTS", "6"))
 
 
 def load_messages(history_size: int) -> int:
@@ -147,3 +149,33 @@ def test_parallel_sends_with_deletes(base_url, api, room, history_size):
     assert sorted(all_seqs) == list(range(1, 2 * total + len(to_delete) + 1))
     assert sum(m["deleted"] for m in stored) == len(to_delete)
     assert sum(1 for s, _ in first + second if s == 201) == len(stored)
+
+
+def test_sse_clients_receive_every_event_under_load(base_url, api, room, history_size):
+    """Envios em paralelo com vários SSE abertos: cada cliente recebe todos os eventos.
+
+    Os clientes ficam repartidos entre as réplicas (``CHAT_URL`` e ``CHAT_URL_2``, se houver)
+    e cada um deve receber cada seq uma única vez, em ordem crescente, igual ao que o
+    201 correspondente devolveu.
+    """
+    total = min(load_messages(history_size), history_size)
+    urls = [base_url] + ([CHAT_URL_2] if CHAT_URL_2 else [])
+    streams = [open_sse(urls[i % len(urls)], room["id"]) for i in range(SSE_CLIENTS)]
+
+    try:
+        with ThreadPoolExecutor(max_workers=SSE_CLIENTS) as readers:
+            # o replay não entra (sem after_seq): só eventos ao vivo, a partir de agora
+            futures = [readers.submit(read_sse, stream, total) for stream in streams]
+            results = parallel_send(base_url, [(room["id"], f"msg {i}") for i in range(total)])
+            received = [f.result(timeout=30) for f in futures]
+    finally:
+        for stream in streams:
+            stream.close()
+
+    created = {body["seq"]: body for status, body in results if status == 201}
+    assert sorted(created) == list(range(1, total + 1))
+
+    for events in received:
+        assert [e["event"] for e in events] == ["message"] * total
+        assert [e["id"] for e in events] == list(range(1, total + 1)), "evento perdido, repetido ou fora de ordem"
+        assert {e["id"]: e["data"] for e in events} == created

@@ -3,18 +3,26 @@
 .gitignore
 .gitattributes
 
-#IDEs
+# IDEs
 .vscode
 .luarc.json
 
 # Ambientes virtuais
 .venv
 
-# Python
-__pycache__
-*.pyc
+# Python (sem o **/ o padrao so vale na raiz do contexto, e nao nas subpastas de app/)
+**/__pycache__
+**/*.pyc
+.pytest_cache
 
+# nao fazem parte da imagem
 tests
 k8s
 scripts
 *.md
+*.pdf
+*.pdf:Zone.Identifier
+Dockerfile
+docker-compose.yml
+pytest.ini
+requirements-dev.txt

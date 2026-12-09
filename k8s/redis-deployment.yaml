@@ -18,12 +18,16 @@ spec:
       labels:
         app: redis
     spec:
+      enableServiceLinks: false # mesma razao do Deployment do chat
       containers:
         - name: redis
           image: redis:8.12-alpine # mesma imagem do docker-compose
-          # AOF salva cada escrita em disco, entao se o container reiniciar os dados voltam.
-          # o volume e emptyDir: some junto se o Pod for apagado (Redis e ponto unico de falha)
-          args: ["--appendonly", "yes"]
+          # AOF grava as escritas em disco a cada segundo (appendfsync everysec, o padrao), entao se o
+          # container reiniciar os dados voltam, menos ate ~1s de escritas.
+          # o volume e emptyDir: some junto se o Pod for apagado (Redis e ponto unico de falha).
+          # maxmemory abaixo do limite do container (256Mi): com o limite cheio o Redis recusa
+          # escritas (a API responde 503) em vez de ser morto por OOM e perder tudo
+          args: ["--appendonly", "yes", "--maxmemory", "160mb", "--maxmemory-policy", "noeviction"]
           ports:
             - containerPort: 6379
           volumeMounts:
