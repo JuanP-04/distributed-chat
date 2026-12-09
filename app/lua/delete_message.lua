@@ -29,16 +29,17 @@ if msg.deleted == true then
     return {"ALREADY_DELETED", raw_entry}
 end
 
-local delete_seq = redis.call("INCR", KEYS[1])
+local delete_seq = redis.call("INCR", KEYS[1]) -- incrementa o seq da sala e retorna o valor atual
 
+-- altera o conteudo da mensagem para indicar que foi deletada
 msg.deleted = true
 msg.text = cjson.null
 msg.delete_seq = delete_seq
 
 local updated_json = cjson.encode(msg)
 
-redis.call("ZREM", KEYS[2], raw_entry)
-redis.call("ZADD", KEYS[2], msg_id, updated_json)
+redis.call("ZREM", KEYS[2], raw_entry) -- remove a mensagem antiga do historico
+redis.call("ZADD", KEYS[2], msg_id, updated_json) -- adiciona a mensagem atualizada no historico
 
 local event_json = cjson.encode({
     type = "delete",
@@ -48,6 +49,6 @@ local event_json = cjson.encode({
         room_id = msg.room_id
     }
 })
-redis.call("PUBLISH", ARGV[4], event_json)
+redis.call("PUBLISH", ARGV[4], event_json) -- publica o evento
 
 return {"DELETED", updated_json}

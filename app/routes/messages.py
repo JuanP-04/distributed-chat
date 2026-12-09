@@ -67,7 +67,7 @@ def list_messages(room_id: str):
 
 @messages_bp.delete("/rooms/<room_id>/messages/<int:msg_id>")
 def delete_message(room_id: str, msg_id: int):
-    user = required_str({"user": request.args.get("user")}, "user", MAX_USER_LEN, "usuário")
+    user = required_str({"user": request.args.get("user")}, "user", MAX_USER_LEN, "usuário") # verifica se o usuário foi informado na URL (a autoria é conferida no delete_message.lua)
 
     tombstone = messages_service.delete_message(
         r=get_redis(),

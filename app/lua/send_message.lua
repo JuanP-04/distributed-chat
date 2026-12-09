@@ -12,7 +12,7 @@
 -- ARGV[7] = channel (room:{id}:events)
 
 if not redis.call("ZSCORE", KEYS[4], ARGV[1]) then
-    return {"NOT_FOUND", ""}
+    return {"NOT_FOUND", ""} -- sala não existe
 end
 
 if KEYS[3] ~= "" then
@@ -27,8 +27,8 @@ if KEYS[3] ~= "" then
     end
 end
 
-local now = tonumber(redis.call("TIME")[1])
-local seq = redis.call("INCR", KEYS[1])
+local now = tonumber(redis.call("TIME")[1]) -- timestamp em segundos
+local seq = redis.call("INCR", KEYS[1]) -- incrementa o seq da sala e retorna o valor atual
 
 local message = {
     id = seq,
@@ -43,8 +43,8 @@ local message = {
 local msg_json = cjson.encode(message)
 local history_size = tonumber(ARGV[4])
 
-redis.call("ZADD", KEYS[2], seq, msg_json)
-redis.call("ZREMRANGEBYRANK", KEYS[2], 0, -(history_size + 1))
+redis.call("ZADD", KEYS[2], seq, msg_json) -- guarda msg no historico
+redis.call("ZREMRANGEBYRANK", KEYS[2], 0, -(history_size + 1)) -- remove msgs antigas do historico
 
 if KEYS[3] ~= "" then
     local idem_record = cjson.encode({
@@ -59,6 +59,6 @@ local event_json = cjson.encode({
     seq = seq,
     data = message
 })
-redis.call("PUBLISH", ARGV[7], event_json)
+redis.call("PUBLISH", ARGV[7], event_json) -- publica o evento
 
 return {"CREATED", msg_json}
